@@ -1,6 +1,7 @@
 from collections import deque
 from textual.widget import Widget
 from rich.text import Text
+from rich.table import Table
 from utils import format_bps
 
 class InterfaceSparkline(Widget):
@@ -32,7 +33,14 @@ class InterfaceSparkline(Widget):
         
         return Text("".join(chars), style=color)
 
-    def render(self) -> Text:
+    def render(self):
         in_line = self._render_line(self.in_data, "cyan")
         out_line = self._render_line(self.out_data, "magenta")
-        return Text.assemble(f"[{self.interface_name}] | Status: {self.status}\nIn  [ {format_bps(self.in_data[-1] if self.in_data else 0):>10} ] : ", in_line, "\nOut [ {format_bps(self.out_data[-1] if self.out_data else 0):>10} ] : ", out_line)
+        in_val = self.in_data[-1] if self.in_data else 0
+        out_val = self.out_data[-1] if self.out_data else 0
+
+        header = f"[{self.interface_name}] | Status: {self.status}"
+        in_str = f"In  [ {format_bps(in_val):>10} ] : "
+        out_str = f"Out [ {format_bps(out_val):>10} ] : "
+
+        return Text.assemble(header, "\n", (in_str, "white"), in_line, "\n", (out_str, "white"), out_line)

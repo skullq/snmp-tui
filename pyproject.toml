@@ -1,18 +1,19 @@
 [project]
-name = "net-visor"
+name = "snmp-tui"
 version = "0.1.0"
-description = "대규모 분산형 비동기 SNMP TUI 모니터링 시스템"
+description = "TUI for snmp"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
     "textual>=0.52.0",
     "redis>=5.0.1",
     "rich>=13.7.0",
-    "pysnmp-le>=5.0.0",
-    "python-dotenv>=1.0.1"
+    "pysnmp>=6.0.0",
+    "python-dotenv>=1.0.1",
+    "asciichartpy>=1.5.25"
 ]
 
-[tool.uv]
-dev-dependencies = [
+[dependency-groups]
+dev = [
     "pytest",
 ]

@@ -1,4 +1,4 @@
-[PR/Architecture Blueprint] Net-Visor: 대규모 분산형 비동기 SNMP TUI 모니터링 시스템
+[PR/Architecture Blueprint] snmp-tui: 대규모 분산형 비동기 SNMP TUI 모니터링 시스템
 
 To: AI Coding Agent (제미나이)
 From: Lead Network Automation Architect (20년 차 시니어 엔지니어)

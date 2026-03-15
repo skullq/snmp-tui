@@ -22,7 +22,7 @@ class RedisBus:
                 if message["type"] == "message":
                     data = json.loads(message["data"])
                     callback(data)
-        except Exception as e:
-            print(f"Redis Subscription Error: {e}")
+        except Exception:
+            pass  # TUI 환경에서 print는 화면을 깨뜨리므로 무시하거나 파일 로그로 대체
         finally:
             await pubsub.unsubscribe(channel)
