@@ -89,8 +89,12 @@ Drill down into a specific device to see detailed, real-time graphs for each int
     ```bash
     uv venv
     source .venv/bin/activate
-    uv pip install -r requirements.txt 
-    # Or `uv pip install textual "redis[hiredis]" pysnmp python-dotenv asciichartpy`
+    ```
+    
+    Then, sync the environment with the dependencies defined in `pyproject.toml`. This is the recommended and most efficient method.
+    ```bash
+    # This command reads the dependencies from pyproject.toml and installs them
+    uv sync
     ```
 
 3.  **Configure your devices:**
