@@ -42,9 +42,9 @@ class RealSNMPCollector(BaseCollector):
     OID_LLDP_REM_SYS_NAME = "1.0.8802.1.1.2.1.4.1.1.9"
     OID_LLDP_REM_PORT_ID = "1.0.8802.1.1.2.1.4.1.1.7"
     
-    def __init__(self, config_file: str = "devices.conf", debug: bool = False):
+    def __init__(self, config_file: str = "devices.conf", debug: bool = False, interval: float = 1.0):
         self.redis_bus = RedisBus(os.getenv("REDIS_URL", "redis://localhost:6379/0"))
-        self.poll_interval = float(os.getenv("POLL_INTERVAL", "1.0"))
+        self.poll_interval = interval
         self.snmp_engine = SnmpEngine()
         self.devices = []
         self.state = {} # (hostname, if_index) -> {in_octets, out_octets, timestamp}
@@ -346,8 +346,9 @@ class RealSNMPCollector(BaseCollector):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="SNMP Collector")
     parser.add_argument("--debug", action="store_true", help="Enable debug output")
+    parser.add_argument("--interval", type=float, default=float(os.getenv("POLL_INTERVAL", "1.0")), help="Polling interval in seconds")
     args = parser.parse_args()
 
     # Run as actual SNMP collector, using default config file
-    collector = RealSNMPCollector(debug=args.debug)
+    collector = RealSNMPCollector(debug=args.debug, interval=args.interval)
     asyncio.run(collector.start_collection())
