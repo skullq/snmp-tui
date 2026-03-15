@@ -1,5 +1,6 @@
 import asyncio
 import os
+from textual import events
 from textual import work
 from textual.screen import Screen
 from textual.app import ComposeResult
@@ -14,7 +15,10 @@ from detail import DetailScreen
 class DashboardScreen(Screen):
     """Global health dashboard showing status and traffic for hundreds of devices non-blockingly"""
     
-    BINDINGS = [("q", "app.quit", "Quit")]
+    BINDINGS = [
+        ("m", "app.push_screen('manager')", "Manage Devices"),
+        ("q", "app.quit", "Quit")
+    ]
 
     def compose(self) -> ComposeResult:
         yield Static(id="global-header", classes="header-panel")
@@ -44,8 +48,6 @@ class DashboardScreen(Screen):
 
     def _update_ui(self, data: dict):
         devices = data.get("devices", [])
-        if not devices: return
-
         # 1. Header update logic
         total_devices = len(devices)
         up_count = sum(1 for d in devices if d["labels"]["status"] == "UP")
@@ -64,25 +66,44 @@ class DashboardScreen(Screen):
             for _ in range(5):
                 hotspot_panel.mount(Static())
         
-        for idx, hotspot in enumerate(sorted_hotspots):
-            if idx >= len(hotspot_panel.children): break
+        for idx in range(len(hotspot_panel.children)):
             widget = hotspot_panel.children[idx]
-            host = hotspot["labels"]["hostname"]
-            # Simulation: calculate utilization based on a 10Gbps port
-            total_traffic = hotspot["metrics"]["in_bps"] + hotspot["metrics"]["out_bps"]
-            utilization = min(100, (total_traffic / 10_000_000_000) * 100)
             
-            bar_len = int(utilization / 10)
-            bar_str = "█" * bar_len + "▒" * (10 - bar_len)
-            
-            # Warning style (Blink) for utilization over 90%
-            style = "bold red blink" if utilization > 90 else "green"
-            widget.update(Text.from_markup(f"{host:<15} [Eth1/48] [{style}]{bar_str}[/] {utilization:.1f}% ({format_bps(total_traffic)})"))
+            if idx < len(sorted_hotspots):
+                hotspot = sorted_hotspots[idx]
+                host = hotspot["labels"]["hostname"]
+                # Simulation: calculate utilization based on a 10Gbps port
+                total_traffic = hotspot["metrics"]["in_bps"] + hotspot["metrics"]["out_bps"]
+                utilization = min(100, (total_traffic / 10_000_000_000) * 100)
+                
+                bar_len = int(utilization / 10)
+                bar_str = "█" * bar_len + "▒" * (10 - bar_len)
+                
+                # Warning style (Blink) for utilization over 90%
+                style = "bold red blink" if utilization > 90 else "green"
+                widget.update(Text.from_markup(f"{host:<15} [Eth1/48] [{style}]{bar_str}[/] {utilization:.1f}% ({format_bps(total_traffic)})"))
+            else:
+                # Clear unused widgets to prevent ghosting of deleted devices
+                widget.update("")
 
         # 3. Data table update
         table = self.query_one(DataTable)
-        current_row_count = len(table.rows)
         
+        # --- Reconciliation Logic ---
+        # Get all device IDs from the incoming message to create a set of "live" devices.
+        incoming_device_ids = {str(d["labels"]["id"]) for d in devices}
+        
+        # Identify rows that are in the table but not in the incoming data (Deleted devices)
+        # Use list() to create a snapshot of keys, allowing modification during iteration if needed (though we iterate keys)
+        rows_to_remove = []
+        for row_key in table.rows.keys():
+            # In Textual, str(RowKey) returns the key value string. This is safer.
+            if str(row_key) not in incoming_device_ids:
+                rows_to_remove.append(row_key)
+        
+        for row_key in rows_to_remove:
+            table.remove_row(row_key)
+
         for d in devices:
             lbl = d["labels"]
             met = d["metrics"]

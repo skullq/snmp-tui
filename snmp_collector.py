@@ -55,17 +55,28 @@ class RealSNMPCollector(BaseCollector):
         self.devices = []
         self.state = {} # (hostname, if_index) -> {in_octets, out_octets, timestamp}
         self.debug = debug
+        self.config_file = config_file
+        self.config_mtime = 0
 
         # Load config file
-        self._load_devices(config_file)
+        self._load_devices()
 
-    def _load_devices(self, config_file: str):
-        """Load device list from devices.conf file"""
-        if not os.path.exists(config_file):
-            print(f"[!] Config file not found: {config_file}")
+    def _load_devices(self):
+        """Load device list from devices.conf file if changed"""
+        if not os.path.exists(self.config_file):
+            print(f"[!] Config file not found: {self.config_file}")
             return
 
-        with open(config_file, "r") as f:
+        try:
+            mtime = os.path.getmtime(self.config_file)
+            if mtime == self.config_mtime:
+                return
+            self.config_mtime = mtime
+        except OSError:
+            return
+
+        new_devices = []
+        with open(self.config_file, "r") as f:
             for line in f:
                 line = line.strip()
                 if not line or line.startswith("#"):
@@ -74,14 +85,36 @@ class RealSNMPCollector(BaseCollector):
                 if len(parts) >= 2:
                     ip = parts[0].strip()
                     community = parts[1].strip()
-                    self.devices.append({
+                    new_devices.append({
                         "ip": ip,
                         "community": community,
                 "hostname": ip, # Initial value is IP, updated on first successful collection
                         "status": "UNKNOWN",
                         "interfaces": {} # if_index -> meta
                     })
-        print(f"[*] Loaded {len(self.devices)} devices from {config_file}")
+        
+        # Merge with existing devices to preserve state/hostname
+        existing_map = {d["ip"]: d for d in self.devices}
+        final_devices = []
+        
+        for d in new_devices:
+            if d["ip"] in existing_map:
+                # Keep existing object to preserve discovered hostname/status
+                existing = existing_map[d["ip"]]
+                existing["community"] = d["community"] # Update community if changed
+                final_devices.append(existing)
+            else:
+                final_devices.append(d)
+        
+        self.devices = final_devices
+        print(f"[*] Configuration loaded. Monitoring {len(self.devices)} devices.")
+        
+        # Clean up state for removed devices
+        current_ips = {d["ip"] for d in self.devices}
+        # self.state keys are (hostname/ip, if_index)
+        keys_to_remove = [k for k in self.state.keys() if k[0] not in current_ips]
+        for k in keys_to_remove:
+            del self.state[k]
 
     async def _snmp_get(self, ip: str, community: str, oid: str):
         """Single OID Get request"""
@@ -247,8 +280,19 @@ class RealSNMPCollector(BaseCollector):
 
             if not if_descrs:
                 device["status"] = "DOWN"
-                # Return a "DOWN" payload so the UI can be updated accordingly
-                return None
+                # Create a DOWN payload instead of returning None
+                return {
+                    "labels": {
+                        "id": device["ip"],
+                        "hostname": device["hostname"],
+                        "ip": device["ip"],
+                        "vendor": "Unknown",
+                        "status": "DOWN",
+                        "cpu": 0,
+                        "mem": 0
+                    },
+                    "metrics": {"in_bps": 0, "out_bps": 0}
+                }, None
 
             device["status"] = "UP"
             device_interfaces_payload = []
@@ -338,12 +382,24 @@ class RealSNMPCollector(BaseCollector):
 
         except Exception as e:
             print(f"[!] Error collecting {ip}: {e}")
-            device["status"] = "DOWN"
-            return None
+            # Return DOWN payload on exception
+            return {
+                "labels": {
+                    "id": device["ip"],
+                    "hostname": device["hostname"], # Keep last known hostname or IP
+                    "ip": device["ip"],
+                    "vendor": "Unknown",
+                    "status": "DOWN",
+                    "cpu": 0,
+                    "mem": 0
+                },
+                "metrics": {"in_bps": 0, "out_bps": 0}
+            }, None
 
     async def start_collection(self):
         print(f"[*] Collector Started: Monitoring {len(self.devices)} devices...")
         while True:
+            self._load_devices()
             start_time = time.time()
             dashboard_metrics = []
             tasks = []
@@ -358,9 +414,10 @@ class RealSNMPCollector(BaseCollector):
                 if res:
                     dash, detail = res
                     dashboard_metrics.append(dash)
-                    # Publish to individual device channel
-                    host = dash["labels"]["hostname"]
-                    await self.redis_bus.publish(f"device:{host}:traffic", detail)
+                    if detail:
+                        # Publish to individual device channel only if detail data exists
+                        host = dash["labels"]["hostname"]
+                        await self.redis_bus.publish(f"device:{host}:traffic", detail)
             
             # Publish entire snapshot to global dashboard channel
             await self.redis_bus.publish("telemetry:dashboard", {"devices": dashboard_metrics})

@@ -33,6 +33,7 @@ From: Lead Network Automation Architect (20년 차 시니어 엔지니어)
   ├── main.py           # TUI 앱의 진입점 (App 정의 및 스크린 관리)
   ├── dashboard.py      # 글로벌 헬스 대시보드 화면 (DashboardScreen)
   ├── detail.py         # 장비 상세 및 추세 분석 화면 (DetailScreen)
+  ├── manager.py        # 장비 설정(devices.conf) 관리 화면 (DeviceManagerScreen)
   ├── snmp_collector.py # 실제 장비용 비동기 SNMP 폴링 데몬
   ├── collector.py      # 개발/테스트용 Mock 데이터 생성기
   ├── redis_bus.py      # Redis Pub/Sub 연결 관리 클래스
@@ -89,6 +90,13 @@ Out [ 4.5 Gbps] : ▇▆▅▄▃▂  ▂▃▄▅▆▇██▇▆▅▄▃▂
     - 이 60개의 문자를 하나로 합쳐서(Join) 화면에 뿌립니다.
     - 결과적으로 사용자에게는 60초간의 거대한 트래픽 파동이 단 한 줄의 미려한 텍스트 그래프로 보이게 됩니다.
 
+**화면 3: 장비 관리자 (Device Manager View)**
+- **진입 방법**: 대시보드에서 `m` 키를 눌러 호출합니다.
+- **기능**:
+  - `devices.conf` 파일을 파싱 하여 데이터 테이블에 로드합니다.
+  - IP와 Community String을 입력하여 즉시 장비를 추가하거나, 기존 장비를 삭제할 수 있습니다.
+  - 변경 사항은 파일 시스템에 즉시 반영됩니다. (참고: 변경 후 수집기 재시작 권장)
+
 ### 4. 백엔드 및 비동기 처리 핵심 로직 (The Engine Room)
 
 AI는 겉모습만 그럴싸하게 만드는 것이 아니라, 이 시스템이 죽지 않고 영원히 돌아가도록 아래 규칙을 코드로 구현해야 합니다.
@@ -129,6 +137,7 @@ AI는 겉모습만 그럴싸하게 만드는 것이 아니라, 이 시스템이 
   - 지원하지 않는 장비를 위해 32비트(`ifInOctets`/`ifOutOctets`)로 자동 폴백(Fallback)하는 로직이 구현되어 있습니다.
   - `utils.py`의 `calculate_bps` 함수에서 카운터 오버플로우(Wrapping) 및 장비 재부팅(음수 델타) 상황을 방어 코드로 처리합니다.
 - **확장 지표**: 단순 트래픽 외에 Cisco 표준 OID를 통해 CPU(`cpmCPUTotal5minRev`), Memory(`ciscoMemoryPool`), CDP/LLDP 네이버 정보를 추가로 수집하여 토폴로지 분석의 기초를 마련했습니다.
+- **동적 설정 로딩 (Dynamic Reconfiguration)**: `devices.conf` 파일의 변경 시간(`mtime`)을 매 수집 주기마다 확인합니다. 파일이 수정되면 즉시 장비 목록을 다시 로드하며, 기존 장비의 상태(State)는 유지한 채 신규 장비 추가 및 설정을 갱신합니다. 이를 통해 수집기 프로세스 재시작 없이도 모니터링 대상을 변경할 수 있습니다.
 
 #### B. 데이터 통신 규약 (Redis Pub/Sub Schema)
 모든 데이터는 JSON 포맷으로 직렬화되어 전송됩니다.

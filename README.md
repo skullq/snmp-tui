@@ -19,7 +19,9 @@ Traditional network monitoring tools often suffer from UI freezes because they p
 -   **Detailed Drill-Down View**: Select any device to instantly switch to a detailed view showing real-time traffic and packet-per-second graphs for every interface, along with neighbor information (CDP/LLDP).
 -   **Responsive Graphs**: ASCII/Unicode graphs dynamically resize with the terminal window, providing a clean and accurate representation of traffic trends.
 -   **Graceful Degradation**: If a device goes offline, the collector marks it as "DOWN" and continues its work without crashing, ensuring the system remains operational.
--   **Configurable**: Easily manage your list of monitored devices through a simple `devices.conf` file.
+-   **Device Management**: Add or remove monitored devices directly within the TUI (Press 'm').
+-   **Dynamic Reconfiguration**: The collector automatically detects changes in `devices.conf`. New devices are picked up immediately without restarting the service.
+-   **Configurable**: Configuration is persisted in a simple `devices.conf` file.
 
 ## Screenshots
 
@@ -114,9 +116,10 @@ You need to run the collector and the TUI in two separate terminals.
     python snmp_collector.py
     ```
 
-2.  **Terminal 2: Start the TUI**
+2.  **Terminal 2: Start the TUI (Management UI included)**
     ```bash
     python main.py
     ```
 
-Press `q` to quit the application.
+*   Press `m` to open the **Device Manager** to add/remove devices.
+*   Press `q` to quit the application.
