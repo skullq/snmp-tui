@@ -4,8 +4,6 @@ A high-performance, distributed, and asynchronous Terminal User Interface (TUI) 
 
 Built on a modern, decoupled architecture, this tool is designed to provide a real-time, non-blocking view of hundreds of network devices without the need for a heavy web browser.
 
-![Dashboard](https://raw.githubusercontent.com/gimoteco/snmp-tui/main/docs/dashboard.png)
-
 ## Core Philosophy
 
 Traditional network monitoring tools often suffer from UI freezes because they perform data collection (polling) and rendering in the same synchronous process. `snmp-tui` solves this by adopting a fully decoupled **Producer-Consumer** architecture.
@@ -32,16 +30,16 @@ The main dashboard provides a high-level overview of all monitored devices.
 ```
  Total Devices: 100 | [Up 🟢: 98] [Down 🔴: 2] | [Total Network Bandwidth: 1.23 Tbps]
 ┌───────────────────────────────────────────────────────────────────────────────────────────┐
-│ Core-Nexus-01 [Eth1/48] [████████▒▒] 82.1% (8.21 Gbps)                                     │
-│ Spine-Router-A [Po1]    [███████▒▒▒] 75.4% (754.3 Mbps)                                    │
+│ Core-Nexus-01 [Eth1/48] [████████▒▒] 82.1% (8.21 Gbps)                                    │
+│ Spine-Router-A [Po1]    [███████▒▒▒] 75.4% (754.3 Mbps)                                   │
 │ ...                                                                                       │
 └───────────────────────────────────────────────────────────────────────────────────────────┘
 ┌───────────────────────────────────────────────────────────────────────────────────────────┐
 │ ID  Hostname         IP             Vendor  Status  Traffic(In/Out)              CPU/MEM  │
 ├───────────────────────────────────────────────────────────────────────────────────────────┤
-│ 11  Core-Nexus-11    192.168.100.11 Cisco   UP 🟢   In:   1.23 Gbps | Out: 432.1 Mbps  ...  │
-│ 12  Core-Nexus-12    192.168.100.12 Cisco   UP 🟢   In:  876.5 Mbps | Out: 987.6 Mbps  ...  │
-│ 13  Core-Nexus-13    192.168.100.13 Cisco   DOWN 🔴 In:     0.0 bps | Out:   0.0 bps    ...  │
+│ 11  Core-Nexus-11    192.168.100.11 Cisco   UP 🟢   In:   1.23 Gbps | Out: 432.1 Mbps  ...│
+│ 12  Core-Nexus-12    192.168.100.12 Cisco   UP 🟢   In:  876.5 Mbps | Out: 987.6 Mbps  ...│
+│ 13  Core-Nexus-13    192.168.100.13 Cisco   DOWN 🔴 In:     0.0 bps | Out:   0.0 bps    ..│
 │ ...                                                                                       │
 └───────────────────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -53,15 +51,15 @@ Drill down into a specific device to see detailed, real-time graphs for each int
 ```
  [b]Core-Nexus-11[/b] | CPU: 34% | MEM: 58%
 ┌───────────────────────────────────────────────────────────────────────────────────────────┐
-│ [bold]INTERFACE DETAIL: GigabitEthernet0/1 (Index: 2)[/bold]                                  │
-│  Current: 852.3 Mbps (8.5%) | Peak(1h): 1.12 Gbps | Errors: 0                               │
+│ [bold]INTERFACE DETAIL: GigabitEthernet0/1 (Index: 2)[/bold]                              │
+│  Current: 852.3 Mbps (8.5%) | Peak(1h): 1.12 Gbps | Errors: 0                             │
 │                                                                                           │
 │ ┌───────────────────────────────────────────┬───────────────────────────────────────────┐ │
 │ │                ● Inbound   ● Outbound     │ In PPS (101.1 Kpps)                       │ │
-│ │ 1.0 Gbps ┤        █                       │ ▇▆▅▄▃▂  ▂▃▄▅▆▇██▇▆▅▄▃▂                  │ │
-│ │  750 Mbps ┤       ▄█▄                      │                                           │ │
-│ │  500 Mbps ┤    ▄█████▄                     │ Out PPS (54.3 Kpps)                       │ │
-│ │  250 Mbps ┤ ▄███████████▄                  │  ▂▃▄▅▆▇██▇▆▅▄▃▂  ▂▃▄▅▆▇█                │ │
+│ │ 1.0 Gbps ┤        █                       │ ▇▆▅▄▃▂  ▂▃▄▅▆▇██▇▆▅▄▃▂         │ │
+│ │  750 Mbps ┤       ▄█▄                      │                                          │ │
+│ │  500 Mbps ┤    ▄█████▄                     │ Out PPS (54.3 Kpps)                      │ │
+│ │  250 Mbps ┤ ▄███████████▄                  │  ▂▃▄▅▆▇██▇▆▅▄▃▂  ▂▃▄▅▆▇█      │ │
 │ │    0 bps ┤─┴-----------┴------------------┘                                           │ │
 │ └───────────────────────────────────────────┴───────────────────────────────────────────┘ │
 │                                                                                           │
