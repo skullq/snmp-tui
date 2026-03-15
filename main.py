@@ -2,8 +2,8 @@ from textual.app import App
 from dashboard import DashboardScreen
 from detail import DetailScreen
 
-class NetVisorApp(App):
-    """Net-Visor TUI Application Entrypoint"""
+class SnmpTuiApp(App):
+    """SNMP TUI Application Entrypoint"""
     
     CSS = """
     Screen {
@@ -43,5 +43,5 @@ class NetVisorApp(App):
         self.push_screen("dashboard")
 
 if __name__ == "__main__":
-    app = NetVisorApp()
+    app = SnmpTuiApp()
     app.run()
