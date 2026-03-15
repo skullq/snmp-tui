@@ -1,5 +1,6 @@
 import json
 import redis.asyncio as redis
+import sys
 from typing import Callable, Any
 
 class RedisBus:
@@ -22,7 +23,7 @@ class RedisBus:
                 if message["type"] == "message":
                     data = json.loads(message["data"])
                     callback(data)
-        except Exception:
-            pass  # TUI 환경에서 print는 화면을 깨뜨리므로 무시하거나 파일 로그로 대체
+        except Exception as e:
+            print(f"[!] Redis subscription error on channel '{channel}': {e}", file=sys.stderr)
         finally:
             await pubsub.unsubscribe(channel)

@@ -14,7 +14,8 @@ from pysnmp.hlapi.asyncio import (
     ObjectType,
     ObjectIdentity,
     get_cmd,
-    next_cmd
+    next_cmd,
+    bulk_cmd
 )
 
 load_dotenv()
@@ -34,6 +35,11 @@ class RealSNMPCollector(BaseCollector):
     OID_IF_STATUS = "1.3.6.1.2.1.2.2.1.8"
     OID_IF_HC_IN = "1.3.6.1.2.1.31.1.1.1.6"   # ifHCInOctets (64bit)
     OID_IF_HC_OUT = "1.3.6.1.2.1.31.1.1.1.10" # ifHCOutOctets (64bit)
+    OID_IF_IN = "1.3.6.1.2.1.2.2.1.10"        # ifInOctets (32bit)
+    OID_IF_OUT = "1.3.6.1.2.1.2.2.1.16"       # ifOutOctets (32bit)
+    OID_CPU_5MIN = "1.3.6.1.4.1.9.9.109.1.1.1.1.8" # cpmCPUTotal5minRev
+    OID_MEM_USED = "1.3.6.1.4.1.9.9.48.1.1.1.5"   # ciscoMemoryPoolUsed
+    OID_MEM_FREE = "1.3.6.1.4.1.9.9.48.1.1.1.6"   # ciscoMemoryPoolFree
     # Cisco CDP & LLDP OIDs
     OID_CDP_IF_INDEX = "1.3.6.1.4.1.9.9.23.1.2.1.1.1"
     OID_CDP_REM_DEVICE_ID = "1.3.6.1.4.1.9.9.23.1.2.1.1.6"
@@ -71,7 +77,7 @@ class RealSNMPCollector(BaseCollector):
                     self.devices.append({
                         "ip": ip,
                         "community": community,
-                        "hostname": ip, # Initial value is IP, updated on first collection
+                "hostname": ip, # Initial value is IP, updated on first successful collection
                         "status": "UNKNOWN",
                         "interfaces": {} # if_index -> meta
                     })
@@ -85,7 +91,7 @@ class RealSNMPCollector(BaseCollector):
         errorIndication, errorStatus, errorIndex, varBinds = await get_cmd(
             self.snmp_engine,
             CommunityData(community, mpModel=1), # SNMPv2c
-            await UdpTransportTarget.create((ip, 161)),
+            await UdpTransportTarget.create((ip, 161), timeout=5.0, retries=2),
             ContextData(),
             ObjectType(ObjectIdentity(oid))
         )
@@ -99,64 +105,64 @@ class RealSNMPCollector(BaseCollector):
         return varBinds[0][1]
 
     async def _snmp_walk(self, ip: str, community: str, oid: str):
-        """SNMP Walk request using next_cmd"""
+        """SNMP Walk request using the more efficient bulk_cmd"""
         results = {}
         if self.debug:
-            print(f"[DEBUG] WALK Request -> IP: {ip}, OID: {oid}")
+            print(f"[DEBUG] BULK WALK Request -> IP: {ip}, OID: {oid}")
 
-        var_binds = [ObjectType(ObjectIdentity(oid))] # Start walk from this OID
+        var_binds = [ObjectType(ObjectIdentity(oid))]
+        max_repetitions = 25 # Fetch up to 25 items per request
 
         while True:
-            errorIndication, errorStatus, errorIndex, next_var_binds = await next_cmd(
+            errorIndication, errorStatus, errorIndex, next_var_binds = await bulk_cmd(
                 self.snmp_engine,
                 CommunityData(community, mpModel=1),
-                await UdpTransportTarget.create((ip, 161)),
+                await UdpTransportTarget.create((ip, 161), timeout=5.0, retries=2),
                 ContextData(),
+                0, max_repetitions, # non-repeaters, max-repetitions
                 *var_binds
             )
 
             if errorIndication or errorStatus:
                 if self.debug:
-                    print(f"[DEBUG] WALK Fail -> {errorIndication or errorStatus}")
+                    print(f"[DEBUG] BULK WALK Fail -> {errorIndication or errorStatus}")
                 break
 
-            var_bind = next_var_binds[0]
+            for var_bind in next_var_binds:
+                if not str(var_bind[0]).startswith(oid):
+                    return results # End of walk for this OID
 
-            # Check if the response OID is still within the requested sub-tree
-            if not str(var_bind[0]).startswith(oid):
-                break
+                if self.debug:
+                    print(f"[DEBUG] BULK WALK Item -> {var_bind[0]} = {var_bind[1]}")
 
-            if self.debug:
-                print(f"[DEBUG] WALK Item -> {var_bind[0]} = {var_bind[1]}")
-
-            # Extract Index (the last number in the OID)
-            idx = int(str(var_bind[0]).split(".")[-1])
-            results[idx] = var_bind[1]
-
-            # Set the var_bind for the next loop iteration
-            var_binds = [var_bind]
+                idx = int(str(var_bind[0]).split(".")[-1])
+                results[idx] = var_bind[1]
+                var_binds = [var_bind] # Set next starting point
         return results
 
     async def _snmp_walk_raw(self, ip: str, community: str, oid: str):
-        """Walk and return raw (OID, Value) list to handle complex indices"""
+        """Walk and return raw (OID, Value) list using efficient bulk_cmd"""
         results = []
-        if self.debug: print(f"[DEBUG] WALK Raw -> IP: {ip}, OID: {oid}")
+        if self.debug: print(f"[DEBUG] BULK WALK Raw -> IP: {ip}, OID: {oid}")
         
         var_binds = [ObjectType(ObjectIdentity(oid))]
-        
+        max_repetitions = 25
+
         while True:
-            errorIndication, errorStatus, errorIndex, next_var_binds = await next_cmd(
+            errorIndication, errorStatus, errorIndex, next_var_binds = await bulk_cmd(
                 self.snmp_engine,
                 CommunityData(community, mpModel=1),
-                await UdpTransportTarget.create((ip, 161)),
+                await UdpTransportTarget.create((ip, 161), timeout=5.0, retries=2),
                 ContextData(),
+                0, max_repetitions,
                 *var_binds
             )
             if errorIndication or errorStatus: break
-            var_bind = next_var_binds[0]
-            if not str(var_bind[0]).startswith(oid): break
-            results.append((str(var_bind[0]), str(var_bind[1])))
-            var_binds = [var_bind]
+            for var_bind in next_var_binds:
+                if not str(var_bind[0]).startswith(oid):
+                    return results # End of walk
+                results.append((str(var_bind[0]), str(var_bind[1])))
+                var_binds = [var_bind] # Set next starting point
         return results
 
     async def _collect_device(self, device):
@@ -167,14 +173,10 @@ class RealSNMPCollector(BaseCollector):
 
         try:
             # 1. Collect Hostname (initial or periodic)
-            if device["hostname"] == ip:
-                hostname_val = await self._snmp_get(ip, comm, self.OID_HOSTNAME)
-                if hostname_val:
-                    device["hostname"] = str(hostname_val)
-                    device["status"] = "UP"
-                else:
-                    device["status"] = "DOWN"
-                    return None
+            hostname_val = await self._snmp_get(ip, comm, self.OID_HOSTNAME)
+            if hostname_val:
+                device["hostname"] = str(hostname_val)
+            # Do not return if hostname fails. Let the main data collection decide if the device is down.
 
             # 2. Collect Interface metrics
             tasks = [
@@ -182,9 +184,14 @@ class RealSNMPCollector(BaseCollector):
                 self._snmp_walk(ip, comm, self.OID_IF_STATUS),
                 self._snmp_walk(ip, comm, self.OID_IF_HC_IN),
                 self._snmp_walk(ip, comm, self.OID_IF_HC_OUT),
+                self._snmp_walk(ip, comm, self.OID_IF_IN),
+                self._snmp_walk(ip, comm, self.OID_IF_OUT),
+                self._snmp_walk(ip, comm, self.OID_CPU_5MIN),
+                self._snmp_walk(ip, comm, self.OID_MEM_USED),
+                self._snmp_walk(ip, comm, self.OID_MEM_FREE),
             ]
             results = await asyncio.gather(*tasks)
-            if_descrs, if_statuses, in_octets, out_octets = results
+            if_descrs, if_statuses, in_octets_hc, out_octets_hc, in_octets_32, out_octets_32, cpu_data, mem_used_data, mem_free_data = results
 
             # 3. Collect Neighbor info (CDP & LLDP) using raw walk
             neigh_tasks = [
@@ -240,6 +247,7 @@ class RealSNMPCollector(BaseCollector):
 
             if not if_descrs:
                 device["status"] = "DOWN"
+                # Return a "DOWN" payload so the UI can be updated accordingly
                 return None
 
             device["status"] = "UP"
@@ -252,11 +260,15 @@ class RealSNMPCollector(BaseCollector):
                 if_status_val = if_statuses.get(idx, 2) # 1=up, 2=down
                 status_str = "UP" if if_status_val == 1 else "DOWN"
                 
-                curr_in = int(in_octets.get(idx, 0))
-                curr_out = int(out_octets.get(idx, 0))
+                # Try 64-bit HC counters first, fallback to 32-bit
+                curr_in_val = in_octets_hc.get(idx)
+                curr_in = int(curr_in_val) if curr_in_val is not None else int(in_octets_32.get(idx, 0))
+
+                curr_out_val = out_octets_hc.get(idx)
+                curr_out = int(curr_out_val) if curr_out_val is not None else int(out_octets_32.get(idx, 0))
 
                 # Calculate Delta
-                state_key = (device["hostname"], idx)
+                state_key = (device["ip"], idx) # Use immutable IP for state key
                 prev = self.state.get(state_key)
                 
                 in_bps, out_bps = 0.0, 0.0
@@ -293,6 +305,19 @@ class RealSNMPCollector(BaseCollector):
                 total_in_bps += in_bps
                 total_out_bps += out_bps
 
+            # Process CPU & Memory
+            cpu_val = 0
+            if cpu_data:
+                # Use the first available CPU index (e.g., index 1)
+                cpu_val = next(iter(cpu_data.values()), 0)
+
+            mem_val = 0
+            if mem_used_data and mem_free_data:
+                used = next(iter(mem_used_data.values()), 0)
+                free = next(iter(mem_free_data.values()), 0)
+                if used + free > 0:
+                    mem_val = int((used / (used + free)) * 100)
+
             # Summary data for dashboard
             dashboard_metric = {
                 "labels": {
@@ -301,8 +326,8 @@ class RealSNMPCollector(BaseCollector):
                     "ip": device["ip"],
                     "vendor": "Cisco", # Need to parse OID sysDescr, but fixed for now
                     "status": "UP",
-                    "cpu": 0, # Separate OID needed
-                    "mem": 0
+                    "cpu": int(cpu_val),
+                    "mem": int(mem_val)
                 },
                 "metrics": {"in_bps": total_in_bps, "out_bps": total_out_bps}
             }

@@ -27,18 +27,22 @@ From: Lead Network Automation Architect (20년 차 시니어 엔지니어)
   - `rich`: Textual 내부에서 색상과 텍스트 스타일(Bold, Blink 등)을 미려하게 꾸미기 위한 도구.
 
 - **파일 구조**:
-```plaintext
-snmp-tui/
-├── src/
-│   ├── main.py          # TUI 앱의 진입점 (UI Layout 및 App Lifecycle)
-│   ├── screens/         # 화면 단위 분리 (DashboardScreen, DetailScreen)
-│   ├── widgets/         # 커스텀 위젯 (Sparkline 렌더러, Status Indicator)
-│   ├── collector.py     # 독립적으로 실행될 비동기 SNMP 폴링 데몬
-│   ├── redis_bus.py     # Redis Pub/Sub 연결 관리 클래스
-│   └── utils.py         # 옥텟(Octet) -> bps 변환, 트래픽 포맷팅(Human readable) 로직
-├── .env                 # REDIS_URL, SNMP_COMMUNITY, POLL_INTERVAL 등 환경변수
-└── pyproject.toml
-```
+  - 현재 프로젝트는 빠른 프로토타이핑을 위해 플랫(Flat) 구조를 채택했습니다.
+  ```plaintext
+  snmp-tui/
+  ├── main.py           # TUI 앱의 진입점 (App 정의 및 스크린 관리)
+  ├── dashboard.py      # 글로벌 헬스 대시보드 화면 (DashboardScreen)
+  ├── detail.py         # 장비 상세 및 추세 분석 화면 (DetailScreen)
+  ├── snmp_collector.py # 실제 장비용 비동기 SNMP 폴링 데몬
+  ├── collector.py      # 개발/테스트용 Mock 데이터 생성기
+  ├── redis_bus.py      # Redis Pub/Sub 연결 관리 클래스
+  ├── utils.py          # 공통 유틸리티 함수 (bps 계산, 포맷팅)
+  ├── devices.conf      # 모니터링할 장비 목록
+  ├── .env              # REDIS_URL, POLL_INTERVAL 등 환경변수
+  ├── pyproject.toml    # 프로젝트 의존성 관리
+  ├── README.md         # 프로젝트 개요 및 사용법
+  └── pr.md             # 아키텍처 설계 문서
+  ```
 
 ### 3. 화면 구성 및 시각화 명세서 (The UI/UX Masterpiece)
 
@@ -113,3 +117,63 @@ AI는 겉모습만 그럴싸하게 만드는 것이 아니라, 이 시스템이 
 > **[Final Execution Command]**
 > 자, AI Agent. 당신은 20년 차 시니어 아키텍트인 제가 제시한 이 방대한 설계와 요구사항을 방금 모두 읽었습니다.
 > 파일 스캐폴딩(uv 환경)부터 시작하여, 비동기 처리가 완벽히 적용된 1) collector.py, 2) Redis 연동 로직, 3) 압도적인 시각적 디테일을 자랑하는 Textual 기반의 app.py 전체 소스 코드를 지금 바로 작성하여 출력하십시오. 단 하나의 에러나 UI 버벅거림도 용납하지 않겠습니다. 시작하세요.
+
+### 6. 구현 상세 보고서 (Implementation Report)
+
+현재까지 개발된 코드의 주요 구현 사항과 기술적 디테일은 다음과 같습니다. 추후 재구현 시 이 명세를 따르십시오.
+
+#### A. SNMP 데이터 수집기 (`snmp_collector.py`)
+- **수집 방식**: `pysnmp.hlapi.asyncio`의 `bulk_cmd`를 사용하여 성능을 극대화했습니다. `GetNext` 방식 대비 네트워크 왕복 횟수를 획기적으로 줄였습니다.
+- **카운터 처리**:
+  - 트래픽 카운터는 64비트(`ifHCInOctets`/`ifHCOutOctets`)를 우선 수집합니다.
+  - 지원하지 않는 장비를 위해 32비트(`ifInOctets`/`ifOutOctets`)로 자동 폴백(Fallback)하는 로직이 구현되어 있습니다.
+  - `utils.py`의 `calculate_bps` 함수에서 카운터 오버플로우(Wrapping) 및 장비 재부팅(음수 델타) 상황을 방어 코드로 처리합니다.
+- **확장 지표**: 단순 트래픽 외에 Cisco 표준 OID를 통해 CPU(`cpmCPUTotal5minRev`), Memory(`ciscoMemoryPool`), CDP/LLDP 네이버 정보를 추가로 수집하여 토폴로지 분석의 기초를 마련했습니다.
+
+#### B. 데이터 통신 규약 (Redis Pub/Sub Schema)
+모든 데이터는 JSON 포맷으로 직렬화되어 전송됩니다.
+
+1. **글로벌 대시보드 채널** (`telemetry:dashboard`)
+   - **발행 주기**: 전체 장비 수집 사이클 종료 시 1회
+   - **데이터 구조**:
+     ```json
+     {
+       "devices": [
+         {
+           "labels": { "id": "...", "hostname": "...", "status": "UP/DOWN", "cpu": 50, "mem": 30 },
+           "metrics": { "in_bps": 123456, "out_bps": 654321 }
+         },
+         ...
+       ]
+     }
+     ```
+
+2. **장비별 상세 채널** (`device:<hostname>:traffic`)
+   - **발행 주기**: 해당 장비 수집 직후 즉시
+   - **데이터 구조**:
+     ```json
+     {
+       "labels": { ... },
+       "interfaces": [
+         {
+           "name": "Gi0/1",
+           "description": "Uplink",
+           "status": "UP",
+           "metrics": { "in_bps": ..., "out_bps": ... },
+           "extended": { "peak_bps": ..., "errors": ..., "neighbor": "...", "in_pps": ... }
+         },
+         ...
+       ]
+     }
+     ```
+
+#### C. TUI 렌더링 엔진 (`dashboard.py`, `detail.py`)
+- **비동기 아키텍처**: `Textual`의 `@work` 데코레이터를 사용하여 Redis 구독 루프를 별도 스레드로 분리함으로써 UI 블로킹을 원천 차단했습니다.
+- **반응형 그래프**:
+  - 상세 화면에서는 `asciichartpy` 라이브러리를 사용하여 시계열 BPS 그래프를 그립니다.
+  - PPS(Packet Per Second)는 유니코드 블록 문자(` ▂▃▄▅▆▇█`)를 활용한 Sparkline으로 표현하여 공간 효율성을 높였습니다.
+  - `Rich` 라이브러리의 `Table.grid`와 `Panel`을 조합하여 터미널 크기에 반응하는 레이아웃을 구성했습니다.
+
+#### D. 에러 핸들링 및 안정성
+- **Redis 연결**: `redis_bus.py`에서 연결 실패 및 구독 오류를 캐치하여 표준 에러(stderr)로 출력하고, 프로그램이 멈추지 않도록 처리했습니다.
+- **장비 상태**: 호스트네임 조회가 실패하더라도 인터페이스 정보가 있다면 수집을 지속하며, 모든 수집 실패 시에만 "DOWN"으로 판정하여 모니터링 공백을 최소화했습니다.

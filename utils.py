@@ -12,6 +12,12 @@ def format_bps(bps: float) -> str:
 
 def calculate_bps(prev_octets: int, curr_octets: int, prev_time: float, curr_time: float) -> float:
     """수집된 Octet Delta 값을 기반으로 정확한 bps를 도출합니다."""
-    if curr_time == prev_time:
+    if curr_time <= prev_time:
         return 0.0
-    return ((curr_octets - prev_octets) * 8) / (curr_time - prev_time)
+    
+    delta = curr_octets - prev_octets
+    # Handle counter wrap-around or device reboot (negative delta)
+    if delta < 0:
+        delta = 0
+        
+    return (delta * 8) / (curr_time - prev_time)
